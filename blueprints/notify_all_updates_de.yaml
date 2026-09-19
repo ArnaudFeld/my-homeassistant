@@ -11,6 +11,7 @@ blueprint:
     min_version: 2025.6.0
   domain: automation
   author: ArnaudFeld
+  source_url: https://raw.githubusercontent.com/ArnaudFeld/my-homeassistant/main/blueprints/notify_all_updates_de.yaml
   input:
 
     notification_section:

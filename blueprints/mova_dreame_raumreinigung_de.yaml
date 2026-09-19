@@ -1,0 +1,988 @@
+blueprint:
+  name: Dreame Raumreinigung - Universell
+  description: >
+    Universeller Blueprint für alle Dreame-Sauger. Ersetzt Einzelraum-Automationen
+    (Kinderzimmer, Küche, Bad, Wohnzimmer, Schlafzimmer, Flur, Esszimmer, Büro)
+    und den Gesamtlauf `Alles reinigen` mit Split trocken/nass. Pro Raum eine
+    Automation aus diesem Blueprint. Segmente kommagetrennt oder per JSON-Mapping,
+    alle Auslöser optional für manuellen Start.
+
+
+    Version: 2026.09.19 - ersetzt Label `Saugroboter Automation`.
+  domain: automation
+  author: ArnaudFeld
+  source_url: https://raw.githubusercontent.com/ArnaudFeld/my-homeassistant/main/blueprints/mova_dreame_raumreinigung_de.yaml
+  homeassistant:
+    min_version: 2024.6.0
+  input:
+
+    help_section:
+      name: Vorbereitung - Räume auslesen
+      description: >
+        Hier die Räume deines Saugers auslesen und bei Bedarf in `room_map` einfügen.
+        Die Segmente in `segments` sind kommagetrennt, z. B. `5` oder `5,7,8`.
+        IDs findest du auch unter Entwicklerwerkzeuge > Zustände > vacuum.* > Attribute `rooms`.
+
+
+        Entdecken aller Sauger:
+        ```jinja
+        {% for v in states.vacuum %}
+        {{ v.entity_id }} -> {{ state_attr(v.entity_id, 'rooms') | tojson }}
+        {% endfor %}
+        ```
+
+        Detail für einen Sauger (unten eigene ID einsetzen):
+        ```jinja
+        {% set v = 'vacuum.v50_ultra_complete' %}
+        {{ state_attr(v, 'rooms') | tojson(indent=2) }}
+        ```
+
+        Ausgabe in `room_map` einfügen. Ist `room_map` gesetzt, nutzt die Automation
+        diese Liste, sonst die Zahlen aus `segments`.
+      icon: mdi:help-circle-outline
+      collapsed: false
+      input:
+        help_info:
+          name: Hinweis
+          description: Dieser Abschnitt enthält nur die Anleitung oben - kein Input nötig.
+          default:
+          selector:
+            text: {}
+
+    trigger_section:
+      name: Auslöser & Ziel
+      description: Was startet die Reinigung und wohin sie geht. Alle Auslöser sind optional - leer lassen für manuellen Start.
+      icon: mdi:play-circle-outline
+      collapsed: true
+      input:
+        trigger_buttons:
+          name: Auslöser Buttons
+          description: Buttons die die Reinigung starten, z. B. input_button.kinderzimmer_reinigen. Mehrere möglich. Optional, auch leer für manuellen Start via automation.trigger.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: input_button
+              multiple: true
+        additional_trigger_entities:
+          name: Zusätzliche Auslöser Entitäten
+          description: Weitere Entitäten die per Statuswechsel starten, optional. Auch leer lassen möglich.
+          default: []
+          selector:
+            entity:
+              multiple: true
+        time_trigger:
+          name: Zeit-Auslöser
+          description: Optional feste Uhrzeit für täglichen Start. Leer lassen wenn nicht genutzt oder manuell gestartet wird.
+          default:
+          selector:
+            time: {}
+        vacuum_target:
+          name: Sauger
+          description: Ziel-Sauger, z. B. vacuum.v50_ultra_complete. Funktioniert mit jedem Dreame. Bitte unbedingt setzen, sonst funktioniert die Automation nicht.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: vacuum
+        segments:
+          name: Segmente
+          description: >
+            Kommagetrennt, z. B. `5` für einen Raum oder `5,7,8` für mehrere.
+            IDs siehe Entwicklerwerkzeuge > Zustände > vacuum.* > Attribute `rooms`.
+            Alternativ `room_map` per JSON nutzen.
+          default: "5"
+          selector:
+            text: {}
+        segments_second_run:
+          name: Segmente zweiter Lauf
+          description: >
+            Optional für Split wie Alles reinigen: erster Lauf trocken, zweiter nass.
+            Leer lassen für Einzelraum. Beispiel `9,5,7,6,10,4,1`.
+          default:
+          selector:
+            text: {}
+        repeats:
+          name: Wiederholungen
+          description: Wie oft jedes Segment gereinigt wird. Empfehlung 2 für gründlich, 1 für schnell.
+          default: 2
+          selector:
+            number:
+              min: 1
+              max: 3
+              step: 1
+              mode: slider
+        delay_seconds:
+          name: Pause nach Einstellungen
+          description: Dreame braucht 3-5 Sekunden zum Übernehmen. Empfehlung 5.
+          default: 5
+          selector:
+            number:
+              min: 3
+              max: 10
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+        room_map:
+          name: Raum-Mapping JSON
+          description: >
+            Optional JSON aus Template-Hilfe, z. B. [{"id":5,"name":"Kinderzimmer"}].
+            Siehe Blueprint-Beschreibung für Template zum Kopieren. Wenn gesetzt, wird
+            `segments` nicht als Zahlen sondern als Namen interpretiert - sonst Zahlen.
+          default:
+          selector:
+            object: {}
+
+    cleaning_section:
+      name: Reinigungsmodus
+      description: Cleaning Mode, Washing Mode und Mop Extension.
+      icon: mdi:vacuum
+      collapsed: true
+      input:
+        cleaning_mode_entity:
+          name: Cleaning Mode Entity
+          description: Select-Entity für Reinigungsmodus, z. B. select.v50_ultra_complete_cleaning_mode.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        cleaning_mode_option:
+          name: Cleaning Mode Option
+          description: Nur wirksam wenn Entity gesetzt.
+          default: mopping_after_sweeping
+          selector:
+            select:
+              options:
+                - sweeping
+                - mopping
+                - sweeping_and_mopping
+                - mopping_after_sweeping
+              custom_value: true
+        washing_mode_entity:
+          name: Washing Mode Entity
+          description: Select-Entity für Washing Mode, z. B. select.v50_ultra_complete_washing_mode.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        washing_mode_option:
+          name: Washing Mode Option
+          default: deep
+          selector:
+            select:
+              options:
+                - light
+                - standard
+                - deep
+              custom_value: true
+        mop_extend_frequency_entity:
+          name: Mop Extend Frequency Entity
+          description: Select-Entity für Mop Extend Frequency.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        mop_extend_frequency_option:
+          name: Mop Extend Frequency Option
+          default: high
+          selector:
+            select:
+              options:
+                - standard
+                - intelligent
+                - high
+              custom_value: true
+
+    suction_section:
+      name: Saugstärke & Feuchtigkeit
+      description: Saugstärke und Wischfeuchte, auch zeitabhängig und raumspezifisch.
+      icon: mdi:water-opacity
+      collapsed: true
+      input:
+        suction_level_entity:
+          name: Saugstärke Entity
+          description: Globale Saugstärke Select-Entity.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        suction_level_option:
+          name: Saugstärke Option
+          default: turbo
+          selector:
+            select:
+              options:
+                - quiet
+                - standard
+                - strong
+                - turbo
+              custom_value: true
+        mop_humidity_entity:
+          name: Mop Feuchte Entity
+          description: Globale Mop Feuchte Select-Entity.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        mop_humidity_option:
+          name: Mop Feuchte Option
+          default: wet
+          selector:
+            select:
+              options:
+                - dry
+                - slightly_damp
+                - moist
+                - wet
+              custom_value: true
+        suction_time_based:
+          name: Zeitabhängige Saugstärke
+          description: Tags laut, nachts leise wie in Wohnzimmer/Flur.
+          default: false
+          selector:
+            boolean: {}
+        day_start:
+          name: Tag Start
+          description: Nur wirksam wenn zeitabhängig aktiv.
+          default: "08:00:00"
+          selector:
+            time: {}
+        day_end:
+          name: Tag Ende
+          default: "20:00:00"
+          selector:
+            time: {}
+        night_suction_option:
+          name: Nacht Saugstärke
+          default: quiet
+          selector:
+            select:
+              options:
+                - quiet
+                - standard
+                - strong
+                - turbo
+              custom_value: true
+        room_suction_entity:
+          name: Raum Saugstärke Entity
+          description: Raumspezifische Select-Entity, z. B. select.v50_ultra_complete_room_5_suction_level. Fallback wie in Bad.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        room_humidity_entity:
+          name: Raum Feuchte Entity
+          description: Raumspezifische Feuchte Select-Entity.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        water_per_segment:
+          name: Wasser je Segment
+          description: Kommagetrennt für `water_volume` Array, z. B. `3,3,2` wie im Alles-Lauf. Leer lassen für globale Feuchte.
+          default:
+          selector:
+            text: {}
+
+    carpet_section:
+      name: Teppich & Boden
+      description: Teppich-Handling und Bodenrichtung.
+      icon: mdi:rug
+      collapsed: true
+      input:
+        carpet_cleaning_entity:
+          name: Carpet Cleaning Entity
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        carpet_cleaning_option:
+          name: Carpet Cleaning Option
+          default: ignore
+          selector:
+            select:
+              options:
+                - avoidance
+                - adaptation
+                - remove_mop
+                - ignore
+                - cross
+              custom_value: true
+        carpet_boost_switch:
+          name: Carpet Boost Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        stain_avoidance_switch:
+          name: Stain Avoidance Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        floor_direction_switch:
+          name: Floor Direction Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+
+    advanced_section:
+      name: Erweitert
+      description: KI und Erweiterungen.
+      icon: mdi:robot-vacuum
+      collapsed: true
+      input:
+        ai_obstacle_switch:
+          name: AI Hinderniserkennung Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        mopping_under_furniture_switch:
+          name: Wischen unter Möbeln Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        gap_extension_switch:
+          name: Gap Cleaning Extension Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        customized_cleaning_switch:
+          name: Customized Cleaning Switch
+          description: Am Ende setzen.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        clean_carpets_first_switch:
+          name: Clean Carpets First Switch
+          description: Stufe 2, optional.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+
+    conditions_section:
+      name: Bedingungen
+      description: Wann die Reinigung starten darf.
+      icon: mdi:shield-check-outline
+      collapsed: true
+      input:
+        only_if_away_entity:
+          name: Nur wenn abwesend Entity
+          description: z. B. binary_sensor.anwesenheit_familie, muss off sein.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        cancel_if_door_entity:
+          name: Abbruch wenn Tür offen Entity
+          description: z. B. binary_sensor.haustur.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        only_once_per_day:
+          name: Nur einmal pro Tag
+          default: false
+          selector:
+            boolean: {}
+        require_docked:
+          name: Nur wenn gedockt
+          default: false
+          selector:
+            boolean: {}
+        do_not_run_before:
+          name: Nicht vor
+          default:
+          selector:
+            time: {}
+        do_not_run_after:
+          name: Nicht nach
+          default:
+          selector:
+            time: {}
+        babysitter_entity:
+          name: Babysitter Entity
+          description: z. B. input_boolean.babysitter, muss off sein.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        guest_entity:
+          name: Gäste Entity
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                - domain: input_boolean
+        calendar_entity:
+          name: Kalender Entity
+          description: Blockiert wenn Kalender on ist.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: calendar
+        battery_threshold:
+          name: Batterie Schwelle
+          description: Start nur wenn Batterie darüber liegt. 0 deaktiviert.
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 80
+              step: 5
+              unit_of_measurement: "%"
+              mode: slider
+        block_on_low_water:
+          name: Block bei low water
+          default: true
+          selector:
+            boolean: {}
+        block_if_unavailable:
+          name: Block wenn unavailable
+          default: true
+          selector:
+            boolean: {}
+        notify_device:
+          name: Benachrichtigungsgerät
+          default:
+          selector:
+            device:
+              filter:
+                - integration: mobile_app
+        notify_on_start:
+          name: Benachrichtigung bei Start
+          default: false
+          selector:
+            boolean: {}
+        notify_on_finish:
+          name: Benachrichtigung bei Ende
+          default: false
+          selector:
+            boolean: {}
+        notify_on_block:
+          name: Benachrichtigung bei Block
+          default: true
+          selector:
+            boolean: {}
+
+    followup_section:
+      name: Nachlauf
+      description: Nach der Reinigung und Stufe 2 Optionen.
+      icon: mdi:restart
+      collapsed: true
+      input:
+        auto_drying_switch:
+          name: Auto Drying Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        self_clean_switch:
+          name: Self Clean Switch
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        selected_map_entity:
+          name: Karte Entity Stufe 2
+          description: select für Karte, z. B. select.v50_ultra_complete_selected_map.
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: select
+        selected_map_option:
+          name: Karte Option Stufe 2
+          default:
+          selector:
+            text: {}
+        counter_entity:
+          name: Zähler Entity Stufe 2
+          default:
+          selector:
+            entity:
+              filter:
+                - domain: counter
+
+variables:
+  help_info: !input help_info
+  vacuum_target: !input vacuum_target
+  segments: !input segments
+  segments_second_run: !input segments_second_run
+  repeats: !input repeats
+  delay_seconds: !input delay_seconds
+  room_map: !input room_map
+  cleaning_mode_entity: !input cleaning_mode_entity
+  cleaning_mode_option: !input cleaning_mode_option
+  washing_mode_entity: !input washing_mode_entity
+  washing_mode_option: !input washing_mode_option
+  mop_extend_frequency_entity: !input mop_extend_frequency_entity
+  mop_extend_frequency_option: !input mop_extend_frequency_option
+  suction_level_entity: !input suction_level_entity
+  suction_level_option: !input suction_level_option
+  mop_humidity_entity: !input mop_humidity_entity
+  mop_humidity_option: !input mop_humidity_option
+  suction_time_based: !input suction_time_based
+  day_start: !input day_start
+  day_end: !input day_end
+  night_suction_option: !input night_suction_option
+  room_suction_entity: !input room_suction_entity
+  room_humidity_entity: !input room_humidity_entity
+  water_per_segment: !input water_per_segment
+  carpet_cleaning_entity: !input carpet_cleaning_entity
+  carpet_cleaning_option: !input carpet_cleaning_option
+  carpet_boost_switch: !input carpet_boost_switch
+  stain_avoidance_switch: !input stain_avoidance_switch
+  floor_direction_switch: !input floor_direction_switch
+  ai_obstacle_switch: !input ai_obstacle_switch
+  mopping_under_furniture_switch: !input mopping_under_furniture_switch
+  gap_extension_switch: !input gap_extension_switch
+  customized_cleaning_switch: !input customized_cleaning_switch
+  clean_carpets_first_switch: !input clean_carpets_first_switch
+  only_if_away_entity: !input only_if_away_entity
+  cancel_if_door_entity: !input cancel_if_door_entity
+  only_once_per_day: !input only_once_per_day
+  require_docked: !input require_docked
+  do_not_run_before: !input do_not_run_before
+  do_not_run_after: !input do_not_run_after
+  babysitter_entity: !input babysitter_entity
+  guest_entity: !input guest_entity
+  calendar_entity: !input calendar_entity
+  battery_threshold: !input battery_threshold
+  block_on_low_water: !input block_on_low_water
+  block_if_unavailable: !input block_if_unavailable
+  notify_device: !input notify_device
+  notify_on_start: !input notify_on_start
+  notify_on_finish: !input notify_on_finish
+  notify_on_block: !input notify_on_block
+  auto_drying_switch: !input auto_drying_switch
+  self_clean_switch: !input self_clean_switch
+  selected_map_entity: !input selected_map_entity
+  selected_map_option: !input selected_map_option
+  counter_entity: !input counter_entity
+  trigger_buttons: !input trigger_buttons
+  additional_trigger_entities: !input additional_trigger_entities
+  time_trigger: !input time_trigger
+  # Abgeleitete Listen - room_map als Liste von Dicts mit id/name, sonst Text-Liste
+  segments_ids: >-
+    {% if room_map not in [none, ''] and room_map is sequence and room_map is not string and room_map | length > 0 and room_map[0] is mapping and 'id' in room_map[0] %}
+      {{ room_map | map(attribute='id') | map('int') | list }}
+    {% elif room_map not in [none, ''] and room_map is mapping and room_map | length > 0 %}
+      {{ room_map.values() | map('int') | list }}
+    {% else %}
+      {{ segments.split(',') | map('trim') | reject('eq','') | map('int') | list if segments not in [none,''] else [] }}
+    {% endif %}
+  segments_second_list: "{{ segments_second_run.split(',') | map('trim') | reject('eq','') | map('int') | list if segments_second_run not in [none,''] else [] }}"
+  water_list: "{{ water_per_segment.split(',') | map('trim') | reject('eq','') | map('int') | list if water_per_segment not in [none,''] else [] }}"
+  segments_list: "{{ segments_ids }}"
+  all_segments_ids: "{{ segments_ids + segments_second_list }}"
+  room_names_raw: >-
+    {% if room_map not in [none, ''] and room_map is sequence and room_map is not string and room_map | length > 0 and room_map[0] is mapping and 'id' in room_map[0] %}
+      {% set ns = namespace(names=[]) %}
+      {% for sid in all_segments_ids %}
+        {% set m = room_map | selectattr('id','eq', sid) | map(attribute='name') | first %}
+        {% set ns.names = ns.names + [m if m else sid | string] %}
+      {% endfor %}
+      {{ ns.names }}
+    {% elif room_map not in [none, ''] and room_map is mapping and room_map | length > 0 %}
+      {{ room_map.values() | map('string') | list }}
+    {% else %}
+      {{ all_segments_ids | map('string') | list }}
+    {% endif %}
+  room_names_count: "{{ room_names_raw | length }}"
+  room_names_display: >-
+    {% if room_names_count | int == 0 %}Unbekannte Räume
+    {% elif room_names_count | int <= 4 %}{{ room_names_raw | join(', ') }}
+    {% else %}{{ room_names_raw[:4] | join(', ') }} & weitere {{ room_names_count | int - 4 }} {{ 'Raum' if (room_names_count | int - 4) == 1 else 'Räume' }}{% endif %}
+  room_names_message: >-
+    {% if room_names_count | int == 1 %}{{ room_names_display }} wird gereinigt
+    {% else %}{{ room_names_display }} werden gereinigt{% endif %}
+  # Notify Service aus Device
+  notify_service: >-
+    {% if notify_device not in [none, '','null'] and notify_device %}
+      {{ 'notify.mobile_app_' ~ (device_attr(notify_device, 'name') | slugify) }}
+    {% else %}
+      {{ '' }}
+    {% endif %}
+  has_notify: "{{ notify_service != '' }}"
+  # Helfer für Block Grund
+  block_reason: >-
+    {% set reasons = [] %}
+    {% if only_if_away_entity not in [none,''] and not is_state(only_if_away_entity, 'off') %}{% set reasons = reasons + ['Anwesenheit'] %}{% endif %}
+    {% if cancel_if_door_entity not in [none,''] and is_state(cancel_if_door_entity, 'on') %}{% set reasons = reasons + ['Tür offen'] %}{% endif %}
+    {% if babysitter_entity not in [none,''] and not is_state(babysitter_entity, 'off') %}{% set reasons = reasons + ['Babysitter'] %}{% endif %}
+    {% if guest_entity not in [none,''] and not is_state(guest_entity, 'off') %}{% set reasons = reasons + ['Gäste'] %}{% endif %}
+    {% if calendar_entity not in [none,''] and is_state(calendar_entity, 'on') %}{% set reasons = reasons + ['Kalender'] %}{% endif %}
+    {% if battery_threshold | int > 0 and state_attr(vacuum_target, 'battery') | int(0) < battery_threshold | int %}{% set reasons = reasons + ['Batterie ' ~ (state_attr(vacuum_target,'battery') | string) ~ '%'] %}{% endif %}
+    {% if block_on_low_water and state_attr(vacuum_target, 'low_water_warning') not in [none, 'No warning', 'no warning'] %}{% set reasons = reasons + ['Wasser'] %}{% endif %}
+    {% if block_if_unavailable and is_state(vacuum_target, 'unavailable') %}{% set reasons = reasons + ['Sauger unavailable'] %}{% endif %}
+    {% if only_once_per_day and this.attributes.last_triggered is not none and this.attributes.last_triggered.date() == now().date() %}{% set reasons = reasons + ['Heute schon gelaufen'] %}{% endif %}
+    {{ reasons | join(', ') }}
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_buttons
+    id: button
+  - trigger: state
+    entity_id: !input additional_trigger_entities
+    id: additional
+  - trigger: time
+    at: !input time_trigger
+    id: time
+
+conditions:
+  - condition: template
+    value_template: "{{ segments_ids | length > 0 or segments_list | length > 0 }}"
+  - condition: template
+    value_template: >-
+      {{ only_if_away_entity in [none,''] or is_state(only_if_away_entity, 'off') }}
+  - condition: template
+    value_template: >-
+      {{ cancel_if_door_entity in [none,''] or is_state(cancel_if_door_entity, 'off') }}
+  - condition: template
+    value_template: >-
+      {{ babysitter_entity in [none,''] or is_state(babysitter_entity, 'off') }}
+  - condition: template
+    value_template: >-
+      {{ guest_entity in [none,''] or is_state(guest_entity, 'off') }}
+  - condition: template
+    value_template: >-
+      {{ calendar_entity in [none,''] or is_state(calendar_entity, 'off') }}
+  - condition: template
+    value_template: >-
+      {{ not only_once_per_day or this.attributes.last_triggered is none or this.attributes.last_triggered.date() != now().date() }}
+  - condition: template
+    value_template: >-
+      {{ not require_docked or is_state(vacuum_target, 'docked') }}
+  - condition: template
+    value_template: >-
+      {{ battery_threshold | int == 0 or state_attr(vacuum_target,'battery') | int(0) >= battery_threshold | int }}
+  - condition: template
+    value_template: >-
+      {{ not block_on_low_water or state_attr(vacuum_target,'low_water_warning') in [none, 'No warning', 'no warning'] }}
+  - condition: template
+    value_template: >-
+      {{ not block_if_unavailable or not is_state(vacuum_target, 'unavailable') }}
+  - condition: template
+    value_template: >-
+      {{ do_not_run_before in [none,''] or do_not_run_after in [none,''] or
+         (strptime(do_not_run_before, '%H:%M:%S').time() <= now().time() <= strptime(do_not_run_after, '%H:%M:%S').time()) }}
+
+actions:
+  # Block Notify wenn doch durch manuelles Triggern die Conditions umgangen wurden
+  - if:
+      - condition: template
+        value_template: "{{ block_reason != '' and notify_on_block and has_notify }}"
+    then:
+      - action: "{{ notify_service }}"
+        data:
+          title: "Sauger blockiert"
+          message: "Start blockiert: {{ block_reason }}"
+
+  - condition: template
+    value_template: "{{ block_reason == '' }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ has_notify and notify_on_start }}"
+    then:
+      - action: "{{ notify_service }}"
+        data:
+          title: "Reinigung startet"
+          message: "{{ room_names_message }}"
+
+  # Karte wählen Stufe 2
+  - if:
+      - condition: template
+        value_template: "{{ selected_map_entity not in [none,''] and selected_map_option not in [none,''] }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ selected_map_entity }}"
+        data:
+          option: "{{ selected_map_option }}"
+
+  # Reinigungsmodus
+  - if:
+      - condition: template
+        value_template: "{{ cleaning_mode_entity not in [none,''] }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ cleaning_mode_entity }}"
+        data:
+          option: "{{ cleaning_mode_option }}"
+  - if:
+      - condition: template
+        value_template: "{{ washing_mode_entity not in [none,''] }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ washing_mode_entity }}"
+        data:
+          option: "{{ washing_mode_option }}"
+  - if:
+      - condition: template
+        value_template: "{{ mop_extend_frequency_entity not in [none,''] }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ mop_extend_frequency_entity }}"
+        data:
+          option: "{{ mop_extend_frequency_option }}"
+
+  # Saugstärke mit Zeit-Weiche und Raum-Fallback
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ suction_time_based }}"
+          - condition: time
+            after: !input day_start
+            before: !input day_end
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ room_suction_entity not in [none,''] and not is_state(room_suction_entity, 'unavailable') }}"
+                sequence:
+                  - action: select.select_option
+                    target:
+                      entity_id: "{{ room_suction_entity }}"
+                    data:
+                      option: "{{ suction_level_option if suction_level_option in ['quiet','standard','strong','turbo'] else 'turbo' }}"
+              - conditions:
+                  - condition: template
+                    value_template: "{{ suction_level_entity not in [none,''] }}"
+                sequence:
+                  - action: select.select_option
+                    target:
+                      entity_id: "{{ suction_level_entity }}"
+                    data:
+                      option: "{{ suction_level_option }}"
+            default: []
+      - conditions:
+          - condition: template
+            value_template: "{{ suction_time_based }}"
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ room_suction_entity not in [none,''] and not is_state(room_suction_entity, 'unavailable') }}"
+                sequence:
+                  - action: select.select_option
+                    target:
+                      entity_id: "{{ room_suction_entity }}"
+                    data:
+                      option: "{{ night_suction_option }}"
+              - conditions:
+                  - condition: template
+                    value_template: "{{ suction_level_entity not in [none,''] }}"
+                sequence:
+                  - action: select.select_option
+                    target:
+                      entity_id: "{{ suction_level_entity }}"
+                    data:
+                      option: "{{ night_suction_option }}"
+            default: []
+    default:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ room_suction_entity not in [none,''] and not is_state(room_suction_entity, 'unavailable') }}"
+            sequence:
+              - action: select.select_option
+                target:
+                  entity_id: "{{ room_suction_entity }}"
+                data:
+                  option: "{{ suction_level_option }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ suction_level_entity not in [none,''] }}"
+            sequence:
+              - action: select.select_option
+                target:
+                  entity_id: "{{ suction_level_entity }}"
+                data:
+                  option: "{{ suction_level_option }}"
+        default: []
+
+  # Feuchte mit Raum-Fallback
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ room_humidity_entity not in [none,''] and not is_state(room_humidity_entity, 'unavailable') }}"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: "{{ room_humidity_entity }}"
+            data:
+              option: "{{ mop_humidity_option }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ mop_humidity_entity not in [none,''] }}"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: "{{ mop_humidity_entity }}"
+            data:
+              option: "{{ mop_humidity_option }}"
+    default: []
+
+  # Teppich & Boden
+  - if:
+      - condition: template
+        value_template: "{{ carpet_cleaning_entity not in [none,''] }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ carpet_cleaning_entity }}"
+        data:
+          option: "{{ carpet_cleaning_option }}"
+  - if:
+      - condition: template
+        value_template: "{{ carpet_boost_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ carpet_boost_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ stain_avoidance_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ stain_avoidance_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ floor_direction_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ floor_direction_switch }}"
+
+  # Erweitert
+  - if:
+      - condition: template
+        value_template: "{{ ai_obstacle_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ ai_obstacle_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ mopping_under_furniture_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ mopping_under_furniture_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ gap_extension_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ gap_extension_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ clean_carpets_first_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ clean_carpets_first_switch }}"
+
+  - delay:
+      seconds: "{{ delay_seconds | int }}"
+
+  # Erster Lauf
+  - action: dreame_vacuum.vacuum_clean_segment
+    target:
+      entity_id: "{{ vacuum_target }}"
+    data:
+      segments: "{{ segments_ids }}"
+      repeats: "{{ repeats | int }}"
+      water_volume: >-
+        {% if water_list | length == segments_ids | length %}{{ water_list }}{% else %}{{ omit }}{% endif %}
+
+  # Zweiter Lauf wenn gesetzt
+  - if:
+      - condition: template
+        value_template: "{{ segments_second_list | length > 0 }}"
+    then:
+      - action: dreame_vacuum.vacuum_clean_segment
+        target:
+          entity_id: "{{ vacuum_target }}"
+        data:
+          segments: "{{ segments_second_list }}"
+          repeats: "{{ repeats | int }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ customized_cleaning_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ customized_cleaning_switch }}"
+
+  # Nachlauf Stufe 1
+  - if:
+      - condition: template
+        value_template: "{{ auto_drying_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ auto_drying_switch }}"
+  - if:
+      - condition: template
+        value_template: "{{ self_clean_switch not in [none,''] }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ self_clean_switch }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ counter_entity not in [none,''] }}"
+    then:
+      - action: counter.increment
+        target:
+          entity_id: "{{ counter_entity }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ has_notify and notify_on_finish }}"
+    then:
+      - action: "{{ notify_service }}"
+        data:
+          title: "Reinigung abgeschlossen"
+          message: "{{ room_names_display }} {{ 'wurde' if room_names_count | int == 1 else 'wurden' }} gereinigt"
+
+mode: single
